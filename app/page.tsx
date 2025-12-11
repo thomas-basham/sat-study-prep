@@ -1,3 +1,7 @@
+"use client";
+
+import { FormEvent, useEffect, useMemo, useState } from "react";
+
 type ModuleProgress = {
   name: string;
   progress: number;
@@ -6,10 +10,12 @@ type ModuleProgress = {
 };
 
 type Task = {
+  id: string;
   title: string;
   detail: string;
   status: "done" | "upcoming";
   time: string;
+  minutes: number;
 };
 
 type Practice = {
@@ -23,6 +29,13 @@ type ScheduleItem = {
   day: string;
   focus: string;
   duration: string;
+  note: string;
+};
+
+type DrillLog = {
+  id: number;
+  focus: string;
+  accuracy: number;
   note: string;
 };
 
@@ -47,24 +60,30 @@ const modules: ModuleProgress[] = [
   },
 ];
 
-const tasks: Task[] = [
+const initialTasks: Task[] = [
   {
+    id: "reading-set",
     title: "Timed reading set",
     detail: "3 passages • 32 min • aim for 80% accuracy",
     status: "upcoming",
     time: "Next",
+    minutes: 32,
   },
   {
+    id: "math-drill",
     title: "10 math drill cards",
     detail: "Heart of Algebra • 12 min • focus on linear systems",
     status: "upcoming",
     time: "After",
+    minutes: 12,
   },
   {
+    id: "error-review",
     title: "Review yesterday's errors",
     detail: "Tag careless vs concept misses • 15 min",
     status: "done",
     time: "Completed",
+    minutes: 15,
   },
 ];
 
@@ -137,6 +156,19 @@ const skills = [
   { title: "Math", stat: "26/40 lessons", mood: "Improve calculator fluency" },
 ];
 
+const STORAGE_KEY = "achievable-sat-dashboard-v1";
+
+type StoredState = {
+  taskList: Task[];
+  activeTaskId: string | null;
+  dailyMinutes: number;
+  goalScore: number;
+  drillLogs: DrillLog[];
+  drillFocus: string;
+  drillAccuracy: number;
+  drillNote: string;
+};
+
 function ProgressBar({
   value,
   color,
@@ -155,6 +187,128 @@ function ProgressBar({
 }
 
 export default function Home() {
+  const [taskList, setTaskList] = useState<Task[]>(initialTasks);
+  const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
+  const [dailyMinutes, setDailyMinutes] = useState<number>(65);
+  const [goalScore, setGoalScore] = useState<number>(1450);
+  const [drillLogs, setDrillLogs] = useState<DrillLog[]>([]);
+  const [drillFocus, setDrillFocus] = useState<string>("Math mixed drill");
+  const [drillAccuracy, setDrillAccuracy] = useState<number>(82);
+  const [drillNote, setDrillNote] = useState<string>("");
+  const [hydrated, setHydrated] = useState<boolean>(false);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed: StoredState = JSON.parse(saved);
+        setTaskList(parsed.taskList || initialTasks);
+        setActiveTaskId(parsed.activeTaskId || null);
+        setDailyMinutes(parsed.dailyMinutes || 65);
+        setGoalScore(parsed.goalScore || 1450);
+        setDrillLogs(parsed.drillLogs || []);
+        setDrillFocus(parsed.drillFocus || "Math mixed drill");
+        setDrillAccuracy(parsed.drillAccuracy || 82);
+        setDrillNote(parsed.drillNote || "");
+      }
+    } catch (error) {
+      console.error("Failed to hydrate dashboard state", error);
+    } finally {
+      setHydrated(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    const payload: StoredState = {
+      taskList,
+      activeTaskId,
+      dailyMinutes,
+      goalScore,
+      drillLogs,
+      drillFocus,
+      drillAccuracy,
+      drillNote,
+    };
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+    } catch (error) {
+      console.error("Failed to persist dashboard state", error);
+    }
+  }, [
+    activeTaskId,
+    dailyMinutes,
+    drillAccuracy,
+    drillFocus,
+    drillLogs,
+    drillNote,
+    goalScore,
+    hydrated,
+    taskList,
+  ]);
+
+  const completedCount = useMemo(
+    () => taskList.filter((task) => task.status === "done").length,
+    [taskList],
+  );
+
+  const upcomingMinutes = useMemo(
+    () =>
+      taskList
+        .filter((task) => task.status === "upcoming")
+        .reduce((sum, task) => sum + task.minutes, 0),
+    [taskList],
+  );
+
+  const nextTask = useMemo(
+    () => taskList.find((task) => task.status === "upcoming"),
+    [taskList],
+  );
+
+  const overallProgress = useMemo(() => {
+    const base =
+      modules.reduce((sum, module) => sum + module.progress, 0) /
+      modules.length;
+    return Math.min(92, Math.round(base + completedCount * 2));
+  }, [completedCount]);
+
+  const handleStartSession = () => {
+    if (nextTask) {
+      setActiveTaskId(nextTask.id);
+    }
+  };
+
+  const handleToggleTask = (id: string) => {
+    setTaskList((prev) =>
+      prev.map((task) =>
+        task.id === id
+          ? {
+              ...task,
+              status: task.status === "done" ? "upcoming" : "done",
+              time: task.status === "done" ? "Next" : "Completed",
+            }
+          : task,
+      ),
+    );
+    if (activeTaskId === id) {
+      setActiveTaskId(null);
+    }
+  };
+
+  const handleLogDrill = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setDrillLogs((prev) => [
+      {
+        id: prev.length + 1,
+        focus: drillFocus,
+        accuracy: drillAccuracy,
+        note: drillNote || "Logged from quick drill",
+      },
+      ...prev,
+    ]);
+    setDrillNote("");
+  };
+
   return (
     <div className="relative min-h-screen bg-slate-900 text-slate-100">
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
@@ -178,7 +332,10 @@ export default function Home() {
             </p>
           </div>
           <div className="flex flex-wrap gap-3">
-            <button className="rounded-full bg-white px-4 py-2.5 text-sm font-semibold text-slate-900 shadow-lg shadow-slate-900/20 transition hover:-translate-y-0.5 hover:shadow-xl">
+            <button
+              className="rounded-full bg-white px-4 py-2.5 text-sm font-semibold text-slate-900 shadow-lg shadow-slate-900/20 transition hover:-translate-y-0.5 hover:shadow-xl"
+              onClick={handleStartSession}
+            >
               Start study session
             </button>
             <button className="rounded-full border border-white/30 px-4 py-2.5 text-sm font-semibold text-white transition hover:-translate-y-0.5 hover:border-white hover:bg-white/10">
@@ -192,16 +349,20 @@ export default function Home() {
             <div className="flex items-center justify-between gap-2">
               <div>
                 <p className="text-sm text-slate-300">Overall progress</p>
-                <h2 className="text-4xl font-semibold text-white">58%</h2>
+                <h2 className="text-4xl font-semibold text-white">
+                  {overallProgress}%
+                </h2>
                 <p className="text-sm text-emerald-300">
-                  +9% vs two weeks ago
+                  +{completedCount * 2}% from today&apos;s check-ins
                 </p>
               </div>
               <div className="rounded-2xl bg-white/5 px-4 py-3 text-right">
                 <p className="text-xs uppercase tracking-[0.2em] text-slate-300">
                   Target
                 </p>
-                <p className="text-xl font-semibold text-white">1450+</p>
+                <p className="text-xl font-semibold text-white">
+                  {goalScore}+
+                </p>
                 <p className="text-xs text-slate-300">Test date: Nov 16</p>
               </div>
             </div>
@@ -256,14 +417,16 @@ export default function Home() {
                 </h3>
               </div>
               <span className="rounded-full bg-emerald-400/15 px-3 py-1 text-xs font-semibold text-emerald-200">
-                65 min planned
+                {upcomingMinutes} min planned
               </span>
             </div>
             <div className="mt-4 space-y-3">
-              {tasks.map((task) => (
+              {taskList.map((task) => (
                 <div
-                  key={task.title}
-                  className="flex items-start gap-3 rounded-2xl border border-white/10 bg-white/5 p-4"
+                  key={task.id}
+                  className={`flex items-start gap-3 rounded-2xl border border-white/10 bg-white/5 p-4 ${
+                    task.id === activeTaskId ? "ring-2 ring-sky-300/60" : ""
+                  }`}
                 >
                   <div
                     className={`mt-1 h-6 w-6 shrink-0 rounded-full border ${
@@ -285,12 +448,169 @@ export default function Home() {
                     </p>
                     <p className="text-sm text-slate-200">{task.detail}</p>
                   </div>
-                  <button className="rounded-full border border-white/20 px-3 py-1 text-xs font-semibold text-white transition hover:bg-white/10">
-                    Jump in
+                  <button
+                    className="rounded-full border border-white/20 px-3 py-1 text-xs font-semibold text-white transition hover:bg-white/10"
+                    onClick={() => handleToggleTask(task.id)}
+                  >
+                    {task.status === "done" ? "Undo" : "Mark done"}
                   </button>
                 </div>
               ))}
             </div>
+          </div>
+        </section>
+
+        <section className="grid gap-4 lg:grid-cols-2">
+          <div className="rounded-3xl border border-white/10 bg-white/5 p-6 backdrop-blur">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm uppercase tracking-[0.2em] text-slate-300">
+                  Session controls
+                </p>
+                <h3 className="text-2xl font-semibold text-white">
+                  Personalize today
+                </h3>
+              </div>
+              {activeTaskId ? (
+                <span className="rounded-full bg-sky-400/15 px-3 py-1 text-xs font-semibold text-sky-100">
+                  Active: {taskList.find((t) => t.id === activeTaskId)?.title}
+                </span>
+              ) : (
+                <span className="rounded-full bg-white/10 px-3 py-1 text-xs text-slate-200">
+                  Pick a task to start
+                </span>
+              )}
+            </div>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <div>
+                <div className="flex items-center justify-between text-sm text-slate-200">
+                  <span>Daily focus minutes</span>
+                  <span>{dailyMinutes} min</span>
+                </div>
+                <input
+                  type="range"
+                  min={30}
+                  max={120}
+                  value={dailyMinutes}
+                  onChange={(event) => setDailyMinutes(Number(event.target.value))}
+                  className="mt-2 w-full accent-sky-300"
+                />
+              </div>
+              <div>
+                <div className="flex items-center justify-between text-sm text-slate-200">
+                  <span>Goal score</span>
+                  <span>{goalScore}+</span>
+                </div>
+                <input
+                  type="range"
+                  min={1200}
+                  max={1600}
+                  step={10}
+                  value={goalScore}
+                  onChange={(event) => setGoalScore(Number(event.target.value))}
+                  className="mt-2 w-full accent-amber-300"
+                />
+              </div>
+            </div>
+            <div className="mt-4 rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-slate-200">
+              You have {upcomingMinutes} minutes queued. Add another short drill
+              or keep it light if energy is low. Goal pace for today:{" "}
+              {dailyMinutes} minutes.
+            </div>
+          </div>
+
+          <div className="rounded-3xl border border-white/10 bg-white/5 p-6 backdrop-blur">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm uppercase tracking-[0.2em] text-slate-300">
+                  Quick drill logger
+                </p>
+                <h3 className="text-2xl font-semibold text-white">
+                  Capture a rep
+                </h3>
+              </div>
+              <span className="rounded-full bg-emerald-400/15 px-3 py-1 text-xs font-semibold text-emerald-200">
+                Recent {drillLogs.length}
+              </span>
+            </div>
+            <form className="mt-4 space-y-3" onSubmit={handleLogDrill}>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="text-sm text-slate-200">
+                  Focus
+                  <select
+                    className="mt-1 w-full rounded-xl border border-white/10 bg-slate-950/60 px-3 py-2 text-sm text-white"
+                    value={drillFocus}
+                    onChange={(event) => setDrillFocus(event.target.value)}
+                  >
+                    {focusAreas.map((area) => (
+                      <option key={area}>{area}</option>
+                    ))}
+                    <option>Math mixed drill</option>
+                    <option>Reading timing</option>
+                  </select>
+                </label>
+                <label className="text-sm text-slate-200">
+                  Accuracy (%)
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={drillAccuracy}
+                    onChange={(event) =>
+                      setDrillAccuracy(Number(event.target.value))
+                    }
+                    className="mt-1 w-full rounded-xl border border-white/10 bg-slate-950/60 px-3 py-2 text-sm text-white"
+                  />
+                </label>
+              </div>
+              <label className="text-sm text-slate-200">
+                Notes
+                <input
+                  type="text"
+                  placeholder="Where did you stumble?"
+                  value={drillNote}
+                  onChange={(event) => setDrillNote(event.target.value)}
+                  className="mt-1 w-full rounded-xl border border-white/10 bg-slate-950/60 px-3 py-2 text-sm text-white"
+                />
+              </label>
+              <div className="flex gap-3">
+                <button
+                  type="submit"
+                  className="rounded-full bg-white px-4 py-2.5 text-sm font-semibold text-slate-900 shadow-lg shadow-slate-900/20 transition hover:-translate-y-0.5 hover:shadow-xl"
+                >
+                  Log drill
+                </button>
+                <button
+                  type="button"
+                  className="rounded-full border border-white/30 px-4 py-2.5 text-sm font-semibold text-white transition hover:-translate-y-0.5 hover:border-white hover:bg-white/10"
+                  onClick={() => {
+                    setDrillAccuracy(82);
+                    setDrillNote("");
+                    setDrillFocus("Math mixed drill");
+                  }}
+                >
+                  Reset
+                </button>
+              </div>
+            </form>
+            {drillLogs.length > 0 && (
+              <div className="mt-4 space-y-2">
+                {drillLogs.slice(0, 3).map((log) => (
+                  <div
+                    key={log.id}
+                    className="rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-slate-100"
+                  >
+                    <div className="flex items-center justify-between">
+                      <p className="font-semibold">{log.focus}</p>
+                      <span className="rounded-full bg-emerald-400/15 px-2 py-1 text-xs font-semibold text-emerald-200">
+                        {log.accuracy}%
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-200">{log.note}</p>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </section>
 
