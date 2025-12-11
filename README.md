@@ -6,10 +6,11 @@ Mock dashboard for a learner navigating SAT prep. Built with Next.js, React, Typ
 
 - Snapshot hero with target score, test date, and quick actions (start session, adjust plan).
 - Progress overview across Reading, Writing, Math, and strategy work with visual bars and trends.
-- Today’s focus blocks that show the next study steps, timing, and a quick-start CTA.
+- Today’s focus blocks that show the next study steps, timing, and interactive completion toggles.
 - Practice pulse cards that highlight recent test score, accuracy trend, and streak guidance.
 - Weak spot chips plus a coaching tip to prioritize high-impact drills.
 - Micro-schedule for the week so the learner knows exactly what to do each day.
+- Session controls with sliders for daily minutes and goal score, plus a quick drill logger that captures accuracy and notes.
 
 ## Design notes
 
